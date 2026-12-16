@@ -104,8 +104,10 @@ class Main:
         try:
             self.result_var = self.eval_tokens(tokens)
             self.display_result_var.set(self.result_var)
+            self.is_current_calc_finished = True
         except ZeroDivisionError:
             self.display_result_var.set("Cannot Divide By Zero")
+            self.is_current_calc_finished = True
         
 
 
@@ -124,8 +126,9 @@ class Main:
 
     def number_pressed(self, number: str) -> None:
         previousState: str = self.display_result_var.get().strip()
-        if previousState in {"0","00", "Cannot Divide By Zero"}:
+        if previousState in {"0","00", "Cannot Divide By Zero"} or self.is_current_calc_finished:
             self.display_result_var.set("")
+            self.is_current_calc_finished = False
             previousState = ""
         currentState = previousState + number
         self.display_result_var.set(currentState)
@@ -158,6 +161,8 @@ class Main:
         self.display_result_var = tkinter.StringVar(value="0")
 
         self.result_var: float = 0
+
+        self.is_current_calc_finished = False
 
         self.display = tkinter.Entry(
             self.calc_frame, 
