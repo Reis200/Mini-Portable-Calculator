@@ -2,9 +2,9 @@ import tkinter
 
 
 class Main:
-    operators = {"÷","x","-","+","%"}
-    priority_operators = {"÷","x","%"}
-    previous_operator_pressed = ""
+    operators = frozenset({"÷","x","-","+","%"})
+    priority_operators = frozenset({"÷","x","%"})
+    digits = {"0","1","2","3","4","5","6","7","8","9"}
 
     def clear_pressed(self) -> None:
         previousState: str = self.display_result_var.get().strip()
@@ -16,29 +16,35 @@ class Main:
     def tokenise(self, expression: str) -> list:
         expression = expression.strip()
         tokens = []
-        isLastTokenOperand = False
-        prevOperand = ""
+        is_next_num_negative = False
         acc_num = ""
-        def mini_acc_checker():
+        def mini_acc_checker() -> None:
             nonlocal acc_num
             if acc_num != "":
-                if "." in acc_num:
-                    tokens.append(float(acc_num))
-                else:
-                    tokens.append(int(acc_num))
+                if is_next_num_negative:
+                    if "." in acc_num:
+                        tokens.append(-float(acc_num))
+                    else:
+                        tokens.append(-int(acc_num))
+                else:    
+                    if "." in acc_num:
+                        tokens.append(float(acc_num))
+                    else:
+                        tokens.append(int(acc_num))
                 acc_num = ""
         for index, char in enumerate(expression):
-            if isLastTokenOperand and char == "-" and char == prevOperand: #-- -> + ; 
-                tokens.pop()
             if char in self.operators:
-                prevOperand = char
+                # don't add - to the tokens instead add -3 or actual negative number
                 mini_acc_checker()
-                tokens.append(char)
-                isLastTokenOperand = True
+                is_next_num_negative = False
+                if (char == "-") and index != len(expression) - 1:
+                    is_next_num_negative = True
+                else:
+                    tokens.append(char)
             if char not in self.operators:
                 acc_num += char
-                isLastTokenOperand = False
         mini_acc_checker()
+        print(tokens)
         return tokens
 
     def eval_tokens(self, tokens: list) -> int | float:
@@ -76,26 +82,58 @@ class Main:
                     tokens[index-1:index+2] = [
                         tokens[index - 1] - tokens[index + 1]
                     ]
-
-
+        # case where [6,-3,-5] unary negations combined properly so negation becomes addtion with negative numbers
+        if found == None:
+             tokens[0] = sum(tokens)
+        
         return (int(tokens[0])) if tokens[0] % 1 == 0 else tokens[0] # convert to int where cases like 59.0
 
              
     
     def negate_pressed(self) -> None:
         previousState: str = self.display_result_var.get().strip()
-        if previousState in {"0","00"}:
+        if previousState in {"", "0","00","Cannot Divide By Zero", "Invalid operation"}:
            return # do nothing
 
+
         tokens = self.tokenise(previousState)
+        
+        # mid calculation
+        if tokens[-1] == "-":
+            tokens = tokens[:-1]
+        elif tokens[-1] == "+":
+            tokens = tokens[:-1]
+            tokens.append("-")
+        elif len(tokens) == 1 and isinstance(tokens[-1], (int,float)): # for sure it is positive number
+            tokens.insert(-1,"-")
+        # when sign is before the last number
+        elif len(tokens) >= 2 and isinstance(tokens[-1], (int,float)) and tokens[-1] < 0:
+            tokens.insert(-1,"+")
+            tokens[-1] = -tokens[-1]
+        elif len(tokens) >= 2 and isinstance(tokens[-1], (int,float)) and tokens[-1] >= 0:
+            tokens[-1] = -tokens[-1]
+        else:
+            self.display_result_var.set("Invalid operation")
+            return # do not convert the tokens back
 
         self.display_result_var.set("".join([str(token) for token in tokens]))
+                
 
     def equals_pressed(self) -> None:
         expression: str = self.display_result_var.get().strip()
 
-        if expression[-1] in self.operators: # if in mid calculation pressing = does nothing ie. 12+ = -> 12+
+        if expression == "" or expression[-1] in self.operators: # if in mid calculation pressing = does nothing ie. 12+ = -> 12+
             return 
+
+        # invalid/ error prone parse tokens check
+        if (
+            expression in {"0","00"}
+            or expression in self.operators
+            or "Cannot Divide By Zero" in expression
+            or "Invalid operation" in expression
+            or expression.endswith(tuple(self.operators))
+        ):
+            return # do nothing
 
         # two pass evaluation algorithm
 
@@ -113,12 +151,13 @@ class Main:
 
     def operator_pressed(self, operator: str) -> None:
         previousState: str = self.display_result_var.get().strip() 
-        if previousState in {"Cannot Divide By Zero"}:
+        self.is_current_calc_finished = False
+        if previousState in {"Cannot Divide By Zero", "Invalid operation"}:
             previousState = ""
-        if previousState != "" and operator != "-":
+        if previousState != "":
             if operator == self.previous_operator_pressed and previousState[-1] == operator:
                 return # do nothing prevent xxxxx ; ----- ; ++++ ; %%%%%
-            if previousState[-1] in self.operators:
+            if previousState[-1] in self.operators and operator != "-": # negate exception but when it is (number)(operation) and any operation pressed makes (number)(diff operation)
                 previousState = previousState[:-1]
         currentState = previousState + operator
         self.previous_operator_pressed = operator
@@ -126,7 +165,7 @@ class Main:
 
     def number_pressed(self, number: str) -> None:
         previousState: str = self.display_result_var.get().strip()
-        if previousState in {"0","00", "Cannot Divide By Zero"} or self.is_current_calc_finished:
+        if previousState in {"","0","00", "Cannot Divide By Zero", "Invalid operation"} or self.is_current_calc_finished and previousState[-1] not in self.operators:
             self.display_result_var.set("")
             self.is_current_calc_finished = False
             previousState = ""
@@ -157,24 +196,33 @@ class Main:
         for row in range(1,6):
             self.calc_frame.rowconfigure(row,weight=2, uniform="row")
 
+        # default calc UI and logic vars
+        self.previous_operator_pressed = ""
+        
+        self.result_var: float = 0
+        
+        self.is_current_calc_finished = False
+
+        self.forbidden_tokeniser_parameters_set = {"-","+","÷","x","00", "0", "Cannot Divide By Zero"}
+
         # display the result
         self.display_result_var = tkinter.StringVar(value="0")
 
-        self.result_var: float = 0
+        # make the StringVar display dynamic (dynamic font scaling)
+        self.display_result_var.trace_add("write",self.adjust_display_font)
 
-        self.is_current_calc_finished = False
-
-        self.display = tkinter.Entry(
+        self.display = tkinter.Label(
             self.calc_frame, 
             width=1,
             textvariable=self.display_result_var,
             font=("Segoe UI", 44),
+            anchor="e", # aligns single-line text to the right edge
             justify="right",
+            padx=10, # keep the numbers from touching the right border
             bd=0,
             relief="flat",
             bg="#101010",
-            fg="#F5F5F5",
-            insertbackground="#F5F5F5"
+            fg="#F5F5F5"
         )
         self.display.grid(row=0, column=0, columnspan=4, sticky="nsew")
 
@@ -235,6 +283,11 @@ class Main:
             )
             button.grid(row=row, column=col, columnspan=colspan, sticky="nsew",padx=4, pady=4, ipadx=2, ipady=2)
 
+    def adjust_display_font(self,var_name,_index,_mode) -> None:
+        pass
+        # print(self.display.winfo_width()) # 336 starting amount
+        # print(self.calc_frame.winfo_width()) # 360 starting amount
+        
 
     def run(self) -> None:
         self.main_window.mainloop()
