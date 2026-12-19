@@ -1,9 +1,26 @@
 import tkinter
 
+type Number = int | float
+type Token = Number | str
 
 class CalculatorApp:
-    OPERATORS = frozenset({"÷","x","-","+","%"})
-    PRIORITY_OPERATORS = frozenset({"÷","x","%"})
+    OPERATORS = frozenset({"÷", "x", "-", "+", "%"})
+    PRIORITY_OPERATORS = frozenset({"÷", "x", "%"})
+
+    DIVISION_ERROR = "Cannot Divide By Zero"
+    INVALID_OPERATION = "Invalid operation"
+    ERROR_MESSAGES = frozenset({
+        DIVISION_ERROR,
+        INVALID_OPERATION,
+    })
+
+    BACKGROUND = "#101010"
+    FOREGROUND = "#F5F5F5"
+    CONTROL_BACKGROUND = "#A3A3A3"
+    CONTROL_FOREGROUND = "black"
+    OPERATOR_BACKGROUND = "#334155"
+    EQUALS_BACKGROUND = "#2563EB"
+    NUMBER_BACKGROUND = "#222222"
 
     def __init__(self) -> None:
         self.main_window = tkinter.Tk()
@@ -17,7 +34,7 @@ class CalculatorApp:
         self.build_ui()
 
     def build_ui(self) -> None:
-        self.calc_frame = tkinter.Frame(self.main_window, bg="#101010", padx=12 , pady=12)
+        self.calc_frame = tkinter.Frame(self.main_window, bg=self.BACKGROUND, padx=12 , pady=12)
         self.calc_frame.pack(fill="both", expand=True)
 
         # configure rows and column proportions
@@ -52,8 +69,8 @@ class CalculatorApp:
             padx=10, # keep the numbers from touching the right border
             bd=0,
             relief="flat",
-            bg="#101010",
-            fg="#F5F5F5"
+            bg=self.BACKGROUND,
+            fg=self.FOREGROUND
         )
         self.display.grid(row=0, column=0, columnspan=4, sticky="nsew")
 
@@ -69,9 +86,8 @@ class CalculatorApp:
 
         for button_text, row, col in self.buttons:
             if button_text in {"AC","C","%"}:
-                bg = "#A3A3A3"
-                fg = "black"
-                hv = "#C4C4C4"
+                bg = self.CONTROL_BACKGROUND
+                fg = self.CONTROL_FOREGROUND
                 match button_text:
                     case "AC":
                         command = self.all_clear_pressed
@@ -79,20 +95,17 @@ class CalculatorApp:
                         command = self.clear_pressed
                     case "%":
                         command =lambda button_text=button_text: self.operator_pressed(button_text)
-            elif button_text in {"÷", "x", "-", "+"}:
-                bg = "#334155"
-                fg = "#F5F5F5"
-                hv = "#475569"
+            elif button_text in self.OPERATORS:
+                bg = self.OPERATOR_BACKGROUND
+                fg = self.FOREGROUND
                 command =lambda button_text=button_text: self.operator_pressed(button_text)
             elif button_text == "=":
-                bg = "#2563EB"
-                fg = "#F5F5F5"
-                hv = "#3B82F6"
+                bg = self.EQUALS_BACKGROUND
+                fg = self.FOREGROUND
                 command = self.equals_pressed
             else:
-                bg = "#222222"
-                fg = "#F5F5F5"
-                hv = "#383838"
+                bg = self.NUMBER_BACKGROUND
+                fg = self.FOREGROUND
                 if button_text == "±":
                     command = self.negate_pressed
                 elif button_text == ".":
@@ -111,7 +124,6 @@ class CalculatorApp:
                 activebackground=bg,
                 activeforeground=fg,
                 highlightthickness=0,
-                highlightbackground=hv,
                 command=command
             )
             button.grid(row=row, column=col, columnspan=colspan, sticky="nsew",padx=4, pady=4, ipadx=2, ipady=2)
@@ -133,7 +145,7 @@ class CalculatorApp:
     
     def negate_pressed(self) -> None:
         previous_state: str = self.display_result_var.get().strip()
-        if previous_state in {"", "0","00","Cannot Divide By Zero", "Invalid operation"}:
+        if previous_state in {"", "0", "00"} or previous_state in self.ERROR_MESSAGES:
            return # do nothing
 
 
@@ -145,19 +157,22 @@ class CalculatorApp:
         elif tokens[-1] == "+":
             tokens = tokens[:-1]
             tokens.append("-")
-        elif len(tokens) == 1 and isinstance(tokens[-1], (int,float)): # for sure it is positive number
+        elif len(tokens) == 1 and isinstance(tokens[-1], (int,float)) and tokens[-1] > 0: 
             tokens.insert(-1,"-")
+        elif len(tokens) == 1 and isinstance(tokens[-1], (int,float)) and tokens[-1] < 0: 
+            tokens[-1] = -tokens[-1]
         # when sign is before the last number
         elif len(tokens) >= 2 and isinstance(tokens[-1], (int,float)) and tokens[-1] < 0:
-            tokens.insert(-1,"+")
+            if tokens[-2] not in self.OPERATORS:
+                tokens.insert(-1,"+")
             tokens[-1] = -tokens[-1]
         elif len(tokens) >= 2 and isinstance(tokens[-1], (int,float)) and tokens[-1] >= 0:
             tokens[-1] = -tokens[-1]
         else:
-            self.display_result_var.set("Invalid operation")
+            self.display_result_var.set(self.INVALID_OPERATION)
             return # do not convert the tokens back
 
-        self.display_result_var.set("".join([str(token) for token in tokens]))
+        self.display_result_var.set("".join(str(token) for token in tokens))
                 
     def decimal_point_pressed(self) -> None:
         expression: str = self.display_result_var.get().strip()
@@ -166,8 +181,7 @@ class CalculatorApp:
         if (
             expression == ""
             or expression in self.OPERATORS
-            or "Cannot Divide By Zero" in expression
-            or "Invalid operation" in expression
+            or any(error in expression for error in self.ERROR_MESSAGES)
             or expression.endswith(tuple(self.OPERATORS))
         ):
             return # do nothing
@@ -189,28 +203,34 @@ class CalculatorApp:
         if (
             expression in {"0","00"}
             or expression in self.OPERATORS
-            or "Cannot Divide By Zero" in expression
-            or "Invalid operation" in expression
+            or any(error in expression for error in self.ERROR_MESSAGES)
             or expression.endswith(tuple(self.OPERATORS))
         ):
             return # do nothing
 
+        if expression.startswith(tuple(self.OPERATORS)) and expression[0] != "-":
+            self.display_result_var.set(self.INVALID_OPERATION)
+            self.is_current_calc_finished = True
+            return 
+
         # two pass evaluation algorithm
 
-        tokens = self.tokenise(expression)
-
         try:
+            tokens = self.tokenise(expression)
             self.result_var = self.eval_tokens(tokens)
             self.display_result_var.set(self.result_var)
             self.is_current_calc_finished = True
         except ZeroDivisionError:
-            self.display_result_var.set("Cannot Divide By Zero")
+            self.display_result_var.set(self.DIVISION_ERROR)
             self.is_current_calc_finished = True       
+        except:
+            self.display_result_var.set(self.INVALID_OPERATION)
+            self.is_current_calc_finished = True
 
     def operator_pressed(self, operator: str) -> None:
         previous_state: str = self.display_result_var.get().strip() 
         self.is_current_calc_finished = False
-        if previous_state in {"Cannot Divide By Zero", "Invalid operation"}:
+        if previous_state in self.ERROR_MESSAGES:
             previous_state = ""
         if previous_state != "":
             if operator == self.previous_operator_pressed and previous_state[-1] == operator:
@@ -223,7 +243,7 @@ class CalculatorApp:
 
     def number_pressed(self, number: str) -> None:
         previous_state: str = self.display_result_var.get().strip()
-        if previous_state in {"","0","00", "Cannot Divide By Zero", "Invalid operation"} or self.is_current_calc_finished and previous_state[-1] not in self.OPERATORS:
+        if previous_state in {"", "0", "00"} or previous_state in self.ERROR_MESSAGES or self.is_current_calc_finished and previous_state[-1] not in self.OPERATORS:
             self.is_current_calc_finished = False
             previous_state = ""
         current_state = previous_state + number
@@ -231,10 +251,11 @@ class CalculatorApp:
 
     # Arithmetic Parser LEZ GO
 
-    def tokenise(self, expression: str) -> list:
+    def tokenise(self, expression: str) -> list[Token]:
         expression = expression.strip()
         tokens = []
         is_next_num_negative = False
+        is_previous_char_operator = False
         number_buffer = ""
         def flush_number_buffer() -> None:
             nonlocal number_buffer
@@ -252,20 +273,28 @@ class CalculatorApp:
                 number_buffer = ""
         for index, char in enumerate(expression):
             if char in self.OPERATORS:
-                # don't add - to the tokens instead add -3 or actual negative number
-                flush_number_buffer()
-                is_next_num_negative = False
-                if (char == "-") and index != len(expression) - 1:
-                    is_next_num_negative = True
-                else:
+                # add - to the tokens depending on context or add -3 or actual negative number
+                if not is_previous_char_operator and index != 0: # so negative is operator not unary and not at beginning 
+                    flush_number_buffer()
+                    is_next_num_negative = False
+                    is_previous_char_operator = True
                     tokens.append(char)
+                else:
+                    flush_number_buffer()
+                    is_next_num_negative = False
+                    is_previous_char_operator = True
+                    if (char == "-") and index != len(expression) - 1:
+                        is_next_num_negative = True
+                    else:
+                        tokens.append(char)
             if char not in self.OPERATORS:
+                is_previous_char_operator = False
                 number_buffer += char
         flush_number_buffer()
         # print(tokens)
         return tokens
 
-    def eval_tokens(self, tokens: list) -> int | float:
+    def eval_tokens(self, tokens: list[Token]) -> Number:
         # priority parse
         while (found := next(((index, token) for index, token in enumerate(tokens) if token in self.PRIORITY_OPERATORS), None))  is not None: 
             index, token = found
@@ -294,9 +323,7 @@ class CalculatorApp:
                     tokens[index-1:index+2] = [
                         tokens[index - 1] - tokens[index + 1]
                     ]
-        # case where [6,-3,-5] unary negations combined properly so negation becomes addtion with negative numbers
-        if found == None:
-             tokens[0] = sum(tokens)
+        
         
         return (int(tokens[0])) if tokens[0] % 1 == 0 else tokens[0] # convert to int where cases like 59.0
 
