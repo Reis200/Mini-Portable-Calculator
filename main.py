@@ -47,11 +47,8 @@ class CalculatorApp:
             self.calc_frame.rowconfigure(row,weight=2, uniform="row")
 
         # default calc UI and logic vars
-        self.previous_operator_pressed = ""
         
         self.result_var: float = 0
-        
-        self.is_current_calc_finished = False
 
         # display the result
         self.display_result_var = tkinter.StringVar(value="0")
@@ -138,10 +135,15 @@ class CalculatorApp:
 
     def clear_pressed(self) -> None:
         previous_state: str = self.display_result_var.get().strip()
-        current_state = previous_state[:-1]
+        if previous_state in self.ERROR_MESSAGES: # handle C after error cases
+            current_state = "0"
+        else:
+            current_state = previous_state[:-1]
+            if current_state == "": # handle empty string case
+                current_state = "0"
         self.display_result_var.set(current_state)
     def all_clear_pressed(self) -> None:
-        self.display_result_var.set("")  
+        self.display_result_var.set("0")  
     
     def negate_pressed(self) -> None:
         previous_state: str = self.display_result_var.get().strip()
@@ -210,7 +212,6 @@ class CalculatorApp:
 
         if expression.startswith(tuple(self.OPERATORS)) and expression[0] != "-":
             self.display_result_var.set(self.INVALID_OPERATION)
-            self.is_current_calc_finished = True
             return 
 
         # two pass evaluation algorithm
@@ -219,32 +220,36 @@ class CalculatorApp:
             tokens = self.tokenise(expression)
             self.result_var = self.eval_tokens(tokens)
             self.display_result_var.set(self.result_var)
-            self.is_current_calc_finished = True
         except ZeroDivisionError:
-            self.display_result_var.set(self.DIVISION_ERROR)
-            self.is_current_calc_finished = True       
+            self.display_result_var.set(self.DIVISION_ERROR)       
         except:
             self.display_result_var.set(self.INVALID_OPERATION)
-            self.is_current_calc_finished = True
+            
 
     def operator_pressed(self, operator: str) -> None:
         previous_state: str = self.display_result_var.get().strip() 
-        self.is_current_calc_finished = False
         if previous_state in self.ERROR_MESSAGES:
             previous_state = ""
         if previous_state != "":
-            if operator == self.previous_operator_pressed and previous_state[-1] == operator:
-                return # do nothing prevent xxxxx ; ----- ; ++++ ; %%%%%
-            if previous_state[-1] in self.OPERATORS and operator != "-": # negate exception but when it is (number)(operation) and any operation pressed makes (number)(diff operation)
+            if previous_state.endswith(("x-", "÷-", "%-", "+-","--")):
+                if operator == "-":
+                    return
+                previous_state = previous_state[:-2]
+            # x+ -> x+(num) cases can be just num x num removing plus ; # x+ -> x÷(num) cases  # similar with  modulo
+            # so user inputs x-÷ -> ÷ ; x-+ -> + ; x-x -> x ;  ÷-÷ -> ÷ ; ÷-+ -> + ; ÷-x -> x ; also for modulo
+
+            elif previous_state.endswith(tuple(self.OPERATORS)) and (operator != "-" or not (previous_state[-1] in self.PRIORITY_OPERATORS)):
                 previous_state = previous_state[:-1]
+                # do nothing prevent xxxxx ; ----- ; ++++ ; %%%%%
+        
+                # negate exception but when it is (number)(operation) and any operation pressed makes (number)(diff operation)  
+            
         current_state = previous_state + operator
-        self.previous_operator_pressed = operator
         self.display_result_var.set(current_state)
 
     def number_pressed(self, number: str) -> None:
         previous_state: str = self.display_result_var.get().strip()
-        if previous_state in {"", "0", "00"} or previous_state in self.ERROR_MESSAGES or self.is_current_calc_finished and previous_state[-1] not in self.OPERATORS:
-            self.is_current_calc_finished = False
+        if previous_state in {"", "0", "00"} or previous_state in self.ERROR_MESSAGES and previous_state[-1] not in self.OPERATORS:
             previous_state = ""
         current_state = previous_state + number
         self.display_result_var.set(current_state)
