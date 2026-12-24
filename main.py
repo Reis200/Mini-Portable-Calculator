@@ -1,4 +1,5 @@
 import tkinter
+import tkinter.font  # as submodule needs to be imported seperately
 
 type Number = int | float
 type Token = Number | str
@@ -21,6 +22,11 @@ class CalculatorApp:
     OPERATOR_BACKGROUND = "#334155"
     EQUALS_BACKGROUND = "#2563EB"
     NUMBER_BACKGROUND = "#222222"
+
+    # Font 
+    MAX_FONT_SIZE = 44
+    MIN_FONT_SIZE = 14
+    FONT = "Segoe UI"
 
     def __init__(self) -> None:
         self.main_window = tkinter.Tk()
@@ -56,11 +62,13 @@ class CalculatorApp:
         # make the StringVar display dynamic (dynamic font scaling)
         self.display_result_var.trace_add("write",self.adjust_display_font)
 
+        self.display_font = tkinter.font.Font(family=self.FONT,size=self.MAX_FONT_SIZE)
+
         self.display = tkinter.Label(
             self.calc_frame, 
             width=1,
             textvariable=self.display_result_var,
-            font=("Segoe UI", 44),
+            font=self.display_font,
             anchor="e", # aligns single-line text to the right edge
             justify="right",
             padx=10, # keep the numbers from touching the right border
@@ -70,6 +78,8 @@ class CalculatorApp:
             fg=self.FOREGROUND
         )
         self.display.grid(row=0, column=0, columnspan=4, sticky="nsew")
+
+        self.display.bind("<Configure>",self.adjust_display_font)
 
         # Buttons
 
@@ -125,8 +135,36 @@ class CalculatorApp:
             )
             button.grid(row=row, column=col, columnspan=colspan, sticky="nsew",padx=4, pady=4, ipadx=2, ipady=2)
 
-    def adjust_display_font(self,var_name,_index,_mode) -> None:
-        pass
+    def adjust_display_font(self,*_args) -> None:
+        available_width = self.display.winfo_width() - 2 * self.display.cget("padx")
+        if available_width <= 0: # there is a moment when tkinter is initialised that winfo_width() return 1 so prevent unnecessary calculation during initiliasation
+            return   
+             
+        def binary_search_font_finder_helper() -> int:
+            """find the largest font size that fits and ideal to the current screen width
+             
+            :return int -> exact suitable largest font_size ideal for current screen width
+            """
+            low = self.MIN_FONT_SIZE
+            high = self.MAX_FONT_SIZE
+            best = self.MIN_FONT_SIZE
+            current_calc_text = self.display_result_var.get()
+            while low <= high:
+                midpoint = low + (high - low) // 2 
+                self.display_font.configure(size=midpoint)
+
+                text_width = self.display_font.measure(current_calc_text)
+
+                if text_width <= available_width: # text fits
+                    best = midpoint
+                    low = midpoint + 1
+                else:
+                    high = midpoint - 1
+            return best
+            
+        new_font_size: int = binary_search_font_finder_helper()
+        self.display_font.configure(size=new_font_size)
+
     
     def run(self) -> None:
         self.main_window.mainloop()
@@ -332,8 +370,6 @@ class CalculatorApp:
         
         return (int(tokens[0])) if tokens[0] % 1 == 0 else tokens[0] # convert to int where cases like 59.0
 
-
-        
 
 
 if __name__ == "__main__":
