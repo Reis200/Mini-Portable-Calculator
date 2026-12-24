@@ -26,7 +26,6 @@ class CalculatorApp:
     # Font 
     MAX_FONT_SIZE = 44
     MIN_FONT_SIZE = 14
-    FONT = "Segoe UI"
 
     def __init__(self) -> None:
         self.main_window = tkinter.Tk()
@@ -37,6 +36,12 @@ class CalculatorApp:
 
         self.main_window.minsize(360, 560)
 
+        self.font_family = (
+            "Reis Pixel"
+            if "Reis Pixel" in tkinter.font.families()
+            else tkinter.font.nametofont("TkDefaultFont").actual("family") # retrieves underlying system font family
+        )
+        
         self.build_ui()
 
     def build_ui(self) -> None:
@@ -62,7 +67,7 @@ class CalculatorApp:
         # make the StringVar display dynamic (dynamic font scaling)
         self.display_result_var.trace_add("write",self.adjust_display_font)
 
-        self.display_font = tkinter.font.Font(family=self.FONT,size=self.MAX_FONT_SIZE)
+        self.display_font = tkinter.font.Font(family=self.font_family,size=self.MAX_FONT_SIZE)
 
         self.display = tkinter.Label(
             self.calc_frame, 
@@ -124,7 +129,7 @@ class CalculatorApp:
 
             button = tkinter.Button(self.calc_frame,
                 text=button_text,
-                font=("Segoe UI", 24),
+                font=(self.font_family, 24),
                 bd=0,relief="flat",
                 bg=bg,
                 fg=fg,
